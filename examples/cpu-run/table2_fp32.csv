@@ -1,0 +1,5 @@
+﻿Model,FP32 Accuracy(%),Parameters,MACs/Sample,FP32 Parameter Storage(KiB)
+MLP,98.61±0.28,17226,17024,67.29
+TinyStandardCNN,98.70±0.32,10346,156480,40.41
+BaselineCNN,98.98±0.32,53002,347392,207.04
+CompactDSCNN,97.13±0.85,5466,32320,21.35

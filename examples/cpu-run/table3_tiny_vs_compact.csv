@@ -1,0 +1,6 @@
+﻿Metric,TinyStandardCNN,CompactDSCNN,Change
+FP32 Accuracy,98.70%,97.13%,-1.57 %
+Parameters,10346,5466,-47.17%
+MACs/Sample,156480,32320,-79.35%
+FP32 Parameter Storage,40.41 KiB,21.35 KiB,-47.17%
+INT8 Weight Parameter Storage,10.10 KiB,5.34 KiB,-47.17%

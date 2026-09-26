@@ -1,0 +1,5 @@
+﻿Model,INT8 Weight Accuracy,Estimated Parameter Storage,MACs/Sample
+MLP,98.70%,16.82 KiB,17024
+TinyStandardCNN,98.61%,10.10 KiB,156480
+BaselineCNN,98.98%,51.76 KiB,347392
+CompactDSCNN,97.04%,5.34 KiB,32320

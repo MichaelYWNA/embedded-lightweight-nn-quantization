@@ -1,0 +1,5 @@
+﻿Model,MACs/Sample,FP32 Inference Time per Sample on General-Purpose CPU
+MLP,17024,0.023 ms
+TinyStandardCNN,156480,0.075 ms
+BaselineCNN,347392,0.087 ms
+CompactDSCNN,32320,0.200 ms

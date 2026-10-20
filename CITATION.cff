@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this research code, please cite the paper below."
+title: "Lightweight Neural Network Architecture and Simulated Weight Quantization under Embedded Resource Constraints"
+type: software
+authors:
+  - given-names: Muchenang
+    family-names: Wen
+  - given-names: Linkai
+    family-names: Liu
+repository-code: "https://github.com/MichaelYWNA/embedded-lightweight-nn-quantization"
+preferred-citation:
+  type: conference-paper
+  title: "Lightweight Neural Network Architecture and Simulated Weight Quantization Under Embedded Resource Constraints"
+  authors:
+    - given-names: Muchenang
+      family-names: Wen
+    - given-names: Linkai
+      family-names: Liu
+  collection-title: "2026 7th International Conference on Electronic Communication and Artificial Intelligence (ICECAI)"
+  publisher:
+    name: IEEE
+  year: 2026
+  start: 639
+  end: 643
+  doi: 10.1109/ICECAI72248.2026.11809254

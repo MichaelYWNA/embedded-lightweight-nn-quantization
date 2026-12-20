@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="嵌入式资源约束下的轻量化神经网络与模拟权重量化：四个模型、INT8/INT4、存储账与延迟实测的完整讲解。IEEE ICECAI 2026 论文配套展示页。">
+<link rel="icon" href="data:,">
+<title>轻量化神经网络与模拟权重量化 — Embedded Lightweight NN Quantization</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#e9edf3; --panel:#f7f9fc; --panel2:#dde5ef; --ink:#111a2b; --muted:#54637a;
+  --line:#c3cede; --accent:#1d4fd7; --accent-ink:#ffffff; --signal:#e8a00c; --good:#0e8a5f;
+  --bad:#c2402e; --code-bg:#0d1626; --code-ink:#cfe0ff; --chip:#dbe4f2;
+  --grid:rgba(29,79,215,.07);
+  --shadow:0 18px 44px rgba(17,35,70,.13);
+  --c-mlp:#7a8aa5; --c-tiny:#0e8a5f; --c-base:#c2402e; --c-compact:#1d4fd7;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0a0f1a; --panel:#111a2b; --panel2:#18253d; --ink:#e8eef8; --muted:#9db0cc;
+    --line:#2a3a58; --accent:#6d9bff; --accent-ink:#07122b; --signal:#f5b83d; --good:#3ecf9a;
+    --bad:#ff8a76; --code-bg:#060b16; --code-ink:#cfe0ff; --chip:#1c2c49;
+    --grid:rgba(109,155,255,.08);
+    --shadow:0 18px 44px rgba(0,0,0,.45);
+    --c-mlp:#93a5c2; --c-tiny:#3ecf9a; --c-base:#ff8a76; --c-compact:#6d9bff;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.65;padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+a{color:var(--accent)}
+button{font:inherit;cursor:pointer;min-height:44px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px 80px}
+section{margin-top:64px}
+h2{font-size:clamp(26px,4.5vw,38px);line-height:1.2;margin:0 0 10px;font-weight:900;letter-spacing:-.01em}
+h3{font-size:19px;margin:0 0 8px;font-weight:800}
+.lead{color:var(--muted);max-width:46em;margin:0 0 24px}
+.kicker{font-family:"JetBrains Mono",monospace;font-size:12.5px;letter-spacing:.14em;color:var(--accent);font-weight:800;margin:0 0 8px;text-transform:uppercase}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card,.tblwrap{min-width:0}
+.mono,td,th{overflow-wrap:anywhere}
+@media(max-width:820px){.grid2,.grid3{grid-template-columns:1fr}}
+
+/* hero */
+.hero{padding:46px 0 6px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:36px;align-items:center}
+@media(max-width:880px){.hero{grid-template-columns:1fr}}
+.tag{display:inline-flex;align-items:center;gap:8px;font-family:"JetBrains Mono",monospace;font-size:12.5px;border:1px solid var(--line);background:var(--panel);padding:6px 12px;border-radius:999px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--signal)}
+h1{font-size:clamp(36px,6.4vw,62px);line-height:1.12;margin:18px 0 8px;font-weight:900;letter-spacing:-.02em}
+h1 .hl{color:var(--accent)}
+h1 .hl2{color:var(--signal)}
+.lede{font-size:clamp(16px,2.4vw,20px);font-weight:700;line-height:1.6;margin:10px 0}
+.sub{color:var(--muted);margin:0 0 22px;max-width:36em}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:12px;text-decoration:none;font-weight:700;border:1px solid var(--line);background:var(--panel);color:var(--ink);min-height:48px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn:active{transform:translateY(1px)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:30px}
+@media(max-width:680px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.stat b{display:block;font-family:"JetBrains Mono",monospace;font-size:clamp(20px,3.4vw,28px);font-weight:800;line-height:1.15}
+.stat span{color:var(--muted);font-size:13px}
+.stat .u{font-size:14px;color:var(--muted)}
+
+/* digit pad */
+.pad-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+.pad-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.pad-head h3{margin:0}
+.pad-head p{margin:2px 0 0;color:var(--muted);font-size:13.5px}
+#pad{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:16px auto 6px;max-width:340px;touch-action:none;user-select:none;-webkit-user-select:none}
+#pad .px{aspect-ratio:1;border-radius:5px;background:var(--panel2);border:1px solid var(--line);padding:0;min-height:0}
+#pad .px:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pad-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:12px}
+.pad-row .mono{font-size:12.5px;color:var(--muted)}
+.chipbtn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:8px 16px;font-weight:700;min-height:40px}
+.chipbtn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+
+/* question cards */
+.qnum{font-family:"JetBrains Mono",monospace;font-weight:800;color:var(--signal);font-size:14px}
+.qcard p{margin:6px 0 0;color:var(--muted)}
+.qcard .ans{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);color:var(--ink);font-weight:700}
+.qcard .ans span{color:var(--accent)}
+
+/* model explorer */
+.tabs{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}
+.tab{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:12px;padding:10px 18px;font-weight:800;font-family:"JetBrains Mono",monospace;font-size:14.5px}
+.tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.arch{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 4px}
+.blk{background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-family:"JetBrains Mono",monospace;font-size:13px;font-weight:600;text-align:center}
+.blk small{display:block;color:var(--muted);font-weight:400;font-size:11.5px}
+.arrow{color:var(--muted);font-weight:800}
+.bars{margin-top:18px;display:grid;gap:14px}
+.bar-row{display:grid;grid-template-columns:118px 1fr 108px;gap:12px;align-items:center}
+@media(max-width:560px){.bar-row{grid-template-columns:86px 1fr 92px;font-size:13.5px}}
+.bar-row label{color:var(--muted);font-weight:700}
+.bar-track{height:14px;background:var(--panel2);border-radius:999px;overflow:hidden}
+.bar-fill{height:100%;border-radius:999px;transition:width .5s ease}
+.bar-val{font-family:"JetBrains Mono",monospace;font-weight:700;text-align:right;font-size:14px}
+.role{color:var(--muted);margin:0}
+.verdict{margin-top:16px;background:var(--panel2);border-radius:12px;padding:14px 16px;font-weight:700}
+.verdict span{color:var(--accent)}
+
+/* tables */
+.tblwrap{background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:8px 18px;overflow:hidden}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{padding:11px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{color:var(--muted);font-size:12.5px;letter-spacing:.04em}
+tbody tr:last-child td{border-bottom:none}
+td.num,th.num{font-family:"JetBrains Mono",monospace}
+tr.hero-row td{background:color-mix(in srgb,var(--accent) 9%,transparent);font-weight:800}
+.mname{font-family:"JetBrains Mono",monospace;font-weight:800}
+.mdot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px;vertical-align:baseline}
+@media(max-width:700px){
+  table{font-size:11.5px}
+  th,td{padding:9px 3px;white-space:normal}
+  .mname{overflow-wrap:anywhere}
+  .tblwrap{padding:6px 10px}
+  .hide-s{display:none}
+}
+.note{color:var(--muted);font-size:13.5px;margin:12px 2px 0}
+
+/* quant */
+.seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;flex-wrap:wrap}
+.seg button{border:none;background:transparent;color:var(--muted);border-radius:9px;padding:9px 20px;font-weight:800;font-family:"JetBrains Mono",monospace}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.qgrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:18px;margin-top:18px}
+@media(max-width:880px){.qgrid{grid-template-columns:1fr}}
+.qrow{display:grid;grid-template-columns:128px 1fr 118px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line)}
+.qrow:last-child{border-bottom:none}
+@media(max-width:560px){.qrow{grid-template-columns:96px 1fr 96px;font-size:13px}}
+.qrow .acc{font-family:"JetBrains Mono",monospace;font-weight:800;text-align:right}
+.qrow .acc small{display:block;color:var(--muted);font-weight:400;font-size:11.5px}
+.delta{font-size:12px;font-weight:700}
+.delta.up{color:var(--good)} .delta.down{color:var(--bad)} .delta.flat{color:var(--muted)}
+formula,.formula{display:block;font-family:"JetBrains Mono",monospace;background:var(--code-bg);color:var(--code-ink);border-radius:12px;padding:16px 18px;font-size:14px;line-height:1.7;overflow-wrap:anywhere;margin:14px 0}
+.steps{display:grid;gap:0;margin-top:6px}
+.step{display:grid;grid-template-columns:38px 1fr;gap:14px;padding:13px 0;border-bottom:1px dashed var(--line)}
+.step:last-child{border-bottom:none}
+.step .n{width:32px;height:32px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-family:"JetBrains Mono",monospace;font-weight:800;display:flex;align-items:center;justify-content:center}
+.step p{margin:3px 0 0;color:var(--muted)}
+.step b{color:var(--ink)}
+
+/* latency */
+.lat-toggle{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.scatter-note{background:var(--panel2);border-radius:12px;padding:14px 16px;font-weight:700;margin-top:16px}
+.scatter-note span{color:var(--bad)}
+
+/* stack / code */
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:14px;padding:18px;overflow-x:auto;font-family:"JetBrains Mono",monospace;font-size:13.5px;line-height:1.7;margin:0}
+.copyrow{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.copybtn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:8px 16px;font-weight:700;min-height:40px}
+ul.tight{margin:8px 0 0;padding-left:20px;color:var(--muted)}
+ul.tight li{margin:6px 0}
+ul.tight b{color:var(--ink)}
+footer{margin-top:72px;border-top:1px solid var(--line);padding-top:26px;color:var(--muted);font-size:14px}
+footer .mono{font-size:13px}
+.refs{font-size:13.5px;color:var(--muted)}
+.refs li{margin:5px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===== HERO ===== -->
+  <header class="hero">
+    <div>
+      <span class="tag"><span class="dot"></span>IEEE ICECAI 2026 · 论文配套实验</span>
+      <h1>把神经网络<br>塞进<span class="hl">嵌入式</span>的<br><span class="hl2">6.27 KiB</span> 里</h1>
+      <p class="lede">5,498 个参数、32,320 次乘加，识别手写数字做到 98.43%；模拟 INT8 量化后 98.52%，参数存储只剩 6.27 KiB——比常规 CNN 的 FP32 存储小约 33 倍。</p>
+      <p class="sub">这是一个受控对照实验：同一份数据、同一套训练条件，四种网络结构 × 三种权重位宽，把准确率、参数量、计算量、存储和真实延迟五笔账一次算清。结论不全是意料之中——卷积模型里计算量最少的，反而跑得最慢。</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/MichaelYWNA/embedded-lightweight-nn-quantization">GitHub 仓库 ↗</a>
+        <a class="btn" href="https://doi.org/10.1109/ICECAI72248.2026.11809254">论文 DOI ↗</a>
+        <a class="btn" href="#quant">直接看量化结果 ↓</a>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>98.52<span class="u">%</span></b><span>CompactDSCNN 模拟 INT8 准确率</span></div>
+        <div class="stat"><b>−90.70<span class="u">%</span></b><span>相对 BaselineCNN 的 MACs</span></div>
+        <div class="stat"><b>6.27<span class="u"> KiB</span></b><span>INT8 参数存储估算</span></div>
+        <div class="stat"><b>×33</b><span>结构压缩 × 位宽压缩的叠加收益</span></div>
+      </div>
+    </div>
+
+    <div class="pad-card" aria-label="8×8 手写数字像素演示">
+      <div class="pad-head">
+        <div>
+          <h3>先亲手摸一下数据</h3>
+          <p>实验用的是 scikit-learn 的 <span class="mono">load_digits</span>：1,797 张 8×8 手写数字，像素值 0–16，归一化到 [0,1]。在格子上画一个数字试试。</p>
+        </div>
+      </div>
+      <div id="pad" role="group" aria-label="8乘8像素画布，点按或拖动涂抹"></div>
+      <div class="pad-row">
+        <span class="mono" id="padInfo">已点亮 0 / 64 像素 · 输入维度 64</span>
+        <span>
+          <button class="chipbtn" id="padSample" type="button">载入示例「3」</button>
+          <button class="chipbtn" id="padClear" type="button">清空</button>
+        </span>
+      </div>
+      <p class="note">8×8 是刻意选小的：它让四种结构在完全相同的条件下可比，也让「资源账」算得干净。代价是结论只适用于这个量级——这一点论文写得很清楚（见文末边界）。</p>
+    </div>
+  </header>
+
+  <!-- ===== WHY ===== -->
+  <section id="why">
+    <p class="kicker">Why · 为什么做</p>
+    <h2>嵌入式部署卡的不是一件事，是四件</h2>
+    <p class="lead">模型搬上资源受限的设备时，准确率、计算量、存储、延迟同时成为约束，而四者之间没有简单的换算关系：参数少不等于算得少，算得少不等于跑得快，位宽砍半也不等于存储砍半。这个实验就是把这四笔账拆开，逐笔量出来。</p>
+    <div class="grid3">
+      <article class="card qcard">
+        <span class="qnum">问题 01</span>
+        <h3>换结构能省多少？</h3>
+        <p>深度可分离卷积把「空间滤波」和「通道融合」拆开，理论上大幅减少参数与乘加。省下来的资源，要用多少准确率来换？</p>
+        <p class="ans">答案：参数 −89.63%、MACs −90.70%，准确率反而 <span>+0.10 个百分点</span>（相对 BaselineCNN）。</p>
+      </article>
+      <article class="card qcard">
+        <span class="qnum">问题 02</span>
+        <h3>砍位宽伤不伤精度？</h3>
+        <p>训练后把权重从 FP32 模拟量化到 INT8、INT4，只动权重、不动激活。哪一档是「几乎免费」，哪一档开始疼？</p>
+        <p class="ans">答案：INT8 几乎免费；INT4 让紧凑结构掉 <span>1.95 个百分点</span>，最受伤。</p>
+      </article>
+      <article class="card qcard">
+        <span class="qnum">问题 03</span>
+        <h3>理论计算量等于速度吗？</h3>
+        <p>MACs 是纸面数字，延迟取决于算子实现、数据搬运和后端优化。把四个模型放到同一颗 x86 CPU 单线程实测，结果如何？</p>
+        <p class="ans">答案：MACs 最少的卷积模型<span>跑得最慢</span>——0.401 ms，比 BaselineCNN 慢 3 倍多。</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== MODELS ===== -->
+  <section id="models">
+    <p class="kicker">What · 干了什么</p>
+    <h2>四个模型，三条路线</h2>
+    <p class="lead">四个模型不是随便挑的：它们沿「全连接 → 标准卷积 → 深度可分离卷积」排成一条对照链，每一步只引入一个主要变量。点开每个模型看它的结构和资源账（条形为相对最大值缩放，FP32 口径）。</p>
+    <div class="tabs" role="tablist" aria-label="选择模型">
+      <button class="tab" role="tab" data-model="mlp" aria-selected="false">MLP</button>
+      <button class="tab" role="tab" data-model="tiny" aria-selected="false">TinyStandardCNN</button>
+      <button class="tab" role="tab" data-model="base" aria-selected="false">BaselineCNN</button>
+      <button class="tab" role="tab" data-model="compact" aria-selected="true">CompactDSCNN ★</button>
+    </div>
+    <div class="card">
+      <h3 id="mTitle">CompactDSCNN</h3>
+      <p class="role" id="mRole"></p>
+      <div class="arch" id="mArch" aria-label="网络结构示意"></div>
+      <div class="bars" id="mBars"></div>
+      <p class="verdict" id="mVerdict"></p>
+    </div>
+
+    <div class="grid2" style="margin-top:18px">
+      <article class="card">
+        <h3>深度可分离为什么省</h3>
+        <p class="role">标准 3×3 卷积一步同时做两件事：看空间邻域、混合通道，代价是 <span class="mono">9·C<sub>in</sub>·C<sub>out</sub></span>。深度可分离把它拆成两步：先逐通道做 3×3 空间滤波（<span class="mono">9·C<sub>in</sub></span>），再用 1×1 卷积融合通道（<span class="mono">C<sub>in</sub>·C<sub>out</sub></span>）。通道越宽，省得越多——这正是 CompactDSCNN 把参数压到 5,498 的核心手法。</p>
+        <span class="formula">标准卷积: 9·Cin·Cout &nbsp;→&nbsp; DW+PW: 9·Cin + Cin·Cout</span>
+        <p class="note">但要注意：CompactDSCNN 与 TinyStandardCNN 在通道组织和层级配置上并不完全同构，两者的差异是「整套轻量化拓扑」的综合效果，不能全记在深度可分离一个因素头上——论文对此有明确说明。</p>
+      </article>
+      <article class="card">
+        <h3>统一的实验条件</h3>
+        <ul class="tight">
+          <li><b>数据</b>：load_digits 共 1,797 个样本，像素 ÷16 归一化；80/20 分层划分，随机种子 11 / 22 / 33 三次独立重复，结果报 mean ± 样本标准差。</li>
+          <li><b>训练</b>（论文口径）：PyTorch 2.10.0 CPU 版，Adam，学习率 0.001，权重衰减 0.0001，batch 64，交叉熵损失，35 个 epoch，四模型完全一致。</li>
+          <li><b>量化</b>：在同一 FP32 模型上做模拟 INT8 / INT4，只量化卷积与全连接权重。</li>
+          <li><b>延迟</b>：通用 x86 CPU 单线程，100 次预热后测 1,000 次单样本 FP32 前向取平均。</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== TABLE ===== -->
+  <section id="results">
+    <p class="kicker">Results · 结果总表</p>
+    <h2>五笔账，一张表</h2>
+    <p class="lead">先看全景。最值得盯住的是 BaselineCNN 那一行：53,002 个参数、347,392 MACs，资源堆到 CompactDSCNN 的近十倍，准确率却没有更高——在这个量级的任务上，堆资源不换精度。</p>
+    <div class="tblwrap">
+      <table>
+        <thead><tr>
+          <th>模型</th><th>FP32 准确率</th><th>参数量</th><th>MACs/样本</th><th class="hide-s">FP32 存储</th><th>INT8 存储</th><th class="hide-s">延迟/样本</th>
+        </tr></thead>
+        <tbody>
+          <tr><td><span class="mdot" style="background:var(--c-mlp)"></span><span class="mname">MLP</span></td><td class="num">97.04±0.70%</td><td class="num">17,226</td><td class="num">17,024</td><td class="num hide-s">67.29 KiB</td><td class="num">17.41 KiB</td><td class="num hide-s">0.034 ms</td></tr>
+          <tr><td><span class="mdot" style="background:var(--c-tiny)"></span><span class="mname">TinyStandardCNN</span></td><td class="num">99.07±0.42%</td><td class="num">10,402</td><td class="num">156,480</td><td class="num hide-s">41.08 KiB</td><td class="num">11.06 KiB</td><td class="num hide-s">0.178 ms</td></tr>
+          <tr><td><span class="mdot" style="background:var(--c-base)"></span><span class="mname">BaselineCNN</span></td><td class="num">98.33±0.48%</td><td class="num">53,002</td><td class="num">347,392</td><td class="num hide-s">207.04 KiB</td><td class="num">52.45 KiB</td><td class="num hide-s">0.123 ms</td></tr>
+          <tr class="hero-row"><td><span class="mdot" style="background:var(--c-compact)"></span><span class="mname">CompactDSCNN</span></td><td class="num">98.43±0.80%</td><td class="num">5,498</td><td class="num">32,320</td><td class="num hide-s">21.93 KiB</td><td class="num">6.27 KiB</td><td class="num hide-s">0.401 ms</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">准确率为三种子划分的 mean ± 样本标准差；存储为含未量化 FP32 参数与量化 scale 的静态参数估算；延迟为通用 x86 CPU 单线程 FP32 参考值。TinyStandardCNN 准确率最高（99.07%），但 MACs 是 CompactDSCNN 的约 4.84 倍——精度王和效率王不是同一个。</p>
+  </section>
+
+  <!-- ===== QUANT ===== -->
+  <section id="quant">
+    <p class="kicker">Quantization · 模拟权重量化</p>
+    <h2>把权重压到 8 位，几乎免费；压到 4 位，开始疼</h2>
+    <p class="lead">切换位宽，看四个模型的准确率和存储怎么变。INT8 下每个模型的准确率都与 FP32 基本持平（CompactDSCNN 甚至从 98.43% 微升到 98.52%，在噪声范围内）；INT4 下紧凑结构掉得最明显——参数越少，每一颗权重越「金贵」，离散化误差越难被冗余吸收。</p>
+    <div class="seg" role="group" aria-label="选择权重位宽">
+      <button type="button" data-bits="fp32" aria-pressed="false">FP32</button>
+      <button type="button" data-bits="int8" aria-pressed="true">INT8</button>
+      <button type="button" data-bits="int4" aria-pressed="false">INT4</button>
+    </div>
+    <div class="qgrid">
+      <div class="card">
+        <h3 id="qTitle">模拟 INT8 权重</h3>
+        <div id="qRows"></div>
+        <p class="note" id="qNote"></p>
+      </div>
+      <div class="card">
+        <h3>模拟量化是怎么做的</h3>
+        <div class="steps">
+          <div class="step"><span class="n">1</span><div><b>对称映射</b><p>按权重张量的最大绝对值定 scale：<span class="mono">scale = max|W| / qmax</span>，INT8 的 qmax=127，INT4 的 qmax=7。仓库脚本默认按输出通道各取一个 scale（per-channel，工程常用），也可切到论文字面的 per-tensor 口径复现。</p></div></div>
+          <div class="step"><span class="n">2</span><div><b>只动权重</b><p>卷积核与全连接权重被量化；bias、批归一化参数和激活全部保持 FP32，隔离掉激活动态范围、校准策略等干扰因素。</p></div></div>
+          <div class="step"><span class="n">3</span><div><b>立即反量化</b><p>量化后的权重乘回 scale 变回 FP32 再做前向。所以它测的是「权重离散化对精度的影响」和静态存储，不是真整数推理的速度——真实部署还要过激活量化、整数累加、重定标和算子支持这几关。</p></div></div>
+        </div>
+        <span class="formula">M = ( Nq·b/8 + 4·Nf + 4·Ns ) / 1024 &nbsp;[KiB]</span>
+        <p class="note">存储账的口径：量化权重按位宽计，未量化的 FP32 参数按 4 字节计，每个 scale 也按 4 字节计。模型文件元数据、对齐填充、激活峰值和算子工作区属于运行时存储，不在这笔账里——论文把这条边界划得很清楚。</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3>叠加收益：结构压缩 × 位宽压缩</h3>
+      <p class="role">两种压缩是可以叠乘的。BaselineCNN 用 FP32 存权重是 207.04 KiB；先换成 CompactDSCNN 结构（21.93 KiB），再模拟 INT8（6.27 KiB），总共小了约 <b>33 倍</b>，而准确率从 98.33% 变为 98.52%。同为 INT8、准确率同为 98.52% 时，BaselineCNN 的存储和 MACs 分别是 CompactDSCNN 的约 8.37 倍和 10.75 倍。权重小到这个量级，整模型驻留片上存储或大块缓存就变得可行，权重搬运次数随之下降——当然，运行时总存储还要看激活和工作区。</p>
+    </div>
+  </section>
+
+  <!-- ===== LATENCY ===== -->
+  <section id="latency">
+    <p class="kicker">Latency · 延迟悖论</p>
+    <h2>卷积里算得最少，却跑得最慢</h2>
+    <p class="lead">这是整个实验最反直觉、也最有工程价值的发现。切换两种指标对照看：按 MACs 排，CompactDSCNN 是卷积模型里最省的；按实测延迟排，它垫底。</p>
+    <div class="lat-toggle">
+      <div class="seg" role="group" aria-label="选择指标">
+        <button type="button" data-metric="macs" aria-pressed="true">理论 MACs</button>
+        <button type="button" data-metric="latency" aria-pressed="false">实测延迟</button>
+      </div>
+      <span class="mono" style="color:var(--muted);font-size:13px" id="latUnit">每样本乘加次数，越短越省</span>
+    </div>
+    <div class="card">
+      <div class="bars" id="latBars" style="margin-top:4px"></div>
+      <p class="scatter-note">CompactDSCNN 只有 32,320 MACs，延迟却是 <span>0.401 ms</span>，比 347,392 MACs 的 BaselineCNN（0.123 ms）还慢。原因不在数学，在执行：depthwise 分组计算的数据访问模式、算子实现与后端优化程度，都会让「纸面计算量」和「真实时间」脱钩。</p>
+      <p class="note">这与近年硬件感知设计的研究结论一致：MobileNetV4 在不同硬件上延迟差异显著，MicroNAS 用真机算子延迟查表远胜 FLOPs 估算。所以选型时 MACs 只能当参考，目标硬件上的延迟、内存与功耗必须实测——这是论文给后续真机部署留的明确提醒。</p>
+    </div>
+  </section>
+
+  <!-- ===== STACK ===== -->
+  <section id="stack">
+    <p class="kicker">Toolbox · 用到了什么</p>
+    <h2>工具箱与复现</h2>
+    <div class="grid2">
+      <div class="tblwrap" style="padding:8px 18px">
+        <table>
+          <thead><tr><th>环节</th><th style="text-align:left">用到的东西</th></tr></thead>
+          <tbody>
+            <tr><td style="font-weight:800">框架</td><td style="text-align:left;white-space:normal">PyTorch 2.10.0（CPU 版），Linux x86-64；无需 CUDA</td></tr>
+            <tr><td style="font-weight:800">数据</td><td style="text-align:left;white-space:normal">scikit-learn <span class="mono">load_digits</span>（源自 UCI 手写数字基准），1,797×8×8</td></tr>
+            <tr><td style="font-weight:800">训练</td><td style="text-align:left;white-space:normal">Adam + 十类交叉熵，三随机种子分层划分</td></tr>
+            <tr><td style="font-weight:800">量化</td><td style="text-align:left;white-space:normal">对称训练后量化（PTQ），只量化权重，模拟 INT8 / INT4</td></tr>
+            <tr><td style="font-weight:800">计量</td><td style="text-align:left;white-space:normal">逐层 MACs 公式、含 scale 的存储估算、单线程 CPU 延迟基准</td></tr>
+            <tr><td style="font-weight:800">仓库</td><td style="text-align:left;white-space:normal"><span class="mono">models.py / quantize.py / metrics.py / benchmark.py / make_figures.py</span>，参数集中在 <span class="mono">config.py</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <div class="copyrow">
+          <h3 style="margin:0">三行命令复现</h3>
+          <button class="copybtn" id="copyRun" type="button">复制命令</button>
+        </div>
+        <pre id="runCode">python -m pip install -r requirements.txt
+python run_all.py
+python make_figures.py</pre>
+        <p class="note">仓库附了示例 CPU 运行记录（12 条模型/种子结果与对照表）和实验指南。提醒一句口径差异：仓库脚本默认参数（150 epoch、per-channel 量化等）与论文正文（35 epoch、per-tensor 描述）不完全一致，差异在仓库文档中逐项列明，<span class="mono">config.py</span> 里改一处即可切换口径复现。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== BOUNDARY ===== -->
+  <section id="boundary">
+    <p class="kicker">Honest limits · 诚实的边界</p>
+    <h2>这个实验没有证明什么</h2>
+    <p class="lead">好实验的标志之一，是把适用范围说在前面。以下四条都来自论文与仓库文档本身：</p>
+    <div class="grid2">
+      <article class="card"><h3>模拟量化 ≠ 真整数推理</h3><p class="role">权重被量化后立刻反量化回 FP32 前向，没有激活量化、整数累加与重定标，也没有绑定任何嵌入式推理后端。INT8 的结论是「权重离散化很稳」，不是「上板就能跑这么快」。</p></article>
+      <article class="card"><h3>8×8 小数据 ≠ 真实视觉任务</h3><p class="role">load_digits 样本小、分辨率低，没有 CIFAR-10 / ImageNet 那样的纹理与特征层级。模型排名只对当前设置成立，不保证换分辨率、换数据集还一样。</p></article>
+      <article class="card"><h3>x86 延迟 ≠ 板子延迟</h3><p class="role">0.401 ms 是通用 CPU 的参考值，用来揭示 MACs 与延迟脱钩这一现象。目标芯片上 depthwise 算子的支持情况完全可能改写排名，必须真机实测。</p></article>
+      <article class="card"><h3>静态存储 ≠ 运行时存储</h3><p class="role">6.27 KiB 只算参数本身。激活峰值、算子工作区、缓存与临时缓冲都还没算进去；文件元数据和对齐填充取决于序列化后端。</p></article>
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3>一句话带走</h3>
+      <p class="role" style="font-size:16.5px;color:var(--ink)">在嵌入式资源约束下，<b>网络拓扑、权重位宽、算子执行特性必须联合评估</b>：CompactDSCNN + 模拟 INT8 在这个受控实验里给出了准确率、参数量与静态存储的良好平衡，而它偏高的 CPU 延迟恰恰提醒我们——下一步的真机整数化实现，要用目标硬件的实测说话。</p>
+    </div>
+  </section>
+
+  <footer>
+    <p style="margin:0 0 6px"><b style="color:var(--ink)">Lightweight Neural Network Architecture and Simulated Weight Quantization under Embedded Resource Constraints</b></p>
+    <p style="margin:0">Muchenang Wen, Linkai Liu · 海南大学信息与通信工程学院 · IEEE ICECAI 2026</p>
+    <p class="mono" style="margin:10px 0 0">DOI: <a href="https://doi.org/10.1109/ICECAI72248.2026.11809254">10.1109/ICECAI72248.2026.11809254</a> · 代码: <a href="https://github.com/MichaelYWNA/embedded-lightweight-nn-quantization">github.com/MichaelYWNA/embedded-lightweight-nn-quantization</a></p>
+    <p style="margin:14px 0 0">相关工作（论文引用）：MCUNetV2 的块推理降峰值内存、QDrop 的极低位宽 PTQ、EfficientFormerV2 与 RepViT 的硬件感知设计、MobileNetV4 的跨硬件延迟实测、MicroNAS 的真机算子延迟查表——共同指向同一结论：轻量化要按真实硬件算账。</p>
+  </footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var COLORS={mlp:"var(--c-mlp)",tiny:"var(--c-tiny)",base:"var(--c-base)",compact:"var(--c-compact)"};
+  var MODELS={
+    mlp:{name:"MLP",role:"非卷积基线：把 8×8 图像摊平成 64 维向量喂给全连接层，完全不用局部空间结构。它回答的问题是——不做卷积，底线在哪？",
+      arch:[["Flatten","64"],["Linear","128"],["Linear","64"],["Linear","10 类"]],
+      acc:97.04,accSd:0.70,params:17226,macs:17024,storage:67.29,
+      verdict:"准确率最低（97.04%），但延迟最快（0.034 ms）：全连接在 CPU 上执行得极其顺畅。空间结构对精度有用，对速度却未必——这是全篇的第一个伏笔。"},
+    tiny:{name:"TinyStandardCNN",role:"轻量化标准卷积对照组：8/16/32 窄通道 3×3 卷积，前两层保持 8×8 全分辨率再逐级池化。与 BaselineCNN 的差别只在宽度与层数，不引入 depthwise。",
+      arch:[["Conv 3×3","8 通道"],["Conv 3×3","16 通道"],["Pool","4×4"],["Conv 3×3","32 通道"],["Pool","2×2"],["FC","32 → 10"]],
+      acc:99.07,accSd:0.42,params:10402,macs:156480,storage:41.08,
+      verdict:"全场精度最高：99.07%。但 MACs 高达 156,480——保持全分辨率做卷积很贵。它证明窄通道标准卷积精度极好，代价在计算量。"},
+    base:{name:"BaselineCNN",role:"常规宽度 CNN 基线：32/64 通道的两层标准卷积加两层全连接，是「教科书式」写法的代表，作为资源消耗的参照系。",
+      arch:[["Conv 3×3","32 通道"],["Pool","4×4"],["Conv 3×3","64 通道"],["Pool","2×2"],["FC","128 → 10"]],
+      acc:98.33,accSd:0.48,params:53002,macs:347392,storage:207.04,
+      verdict:"资源堆到近十倍，准确率 98.33% 却不敌 CompactDSCNN。在这个量级的任务上，宽度过剩——堆资源不换精度。"},
+    compact:{name:"CompactDSCNN",role:"主角：8 通道 Stem 起步，两级深度可分离块（depthwise 3×3 逐通道滤波 + pointwise 1×1 通道融合），配轻量分类头。",
+      arch:[["Stem Conv","8 通道"],["DW+PW","8→16"],["Pool","4×4"],["DW+PW","16→32"],["Pool","2×2"],["FC","32 → 10"]],
+      acc:98.43,accSd:0.80,params:5498,macs:32320,storage:21.93,
+      verdict:"参数 −89.63%、MACs −90.70%（相对 BaselineCNN），准确率 98.43% 不降反微升。相对精度最高的 TinyStandardCNN，只让出 0.64 个百分点，换来参数 −47.15%、MACs −79.35%。"}
+  };
+  var MAX={acc:100,params:53002,macs:347392,storage:207.04};
+  function fmt(n){return n.toLocaleString("en-US");}
+  function barRow(label,valText,pct,color){
+    return '<div class="bar-row"><label>'+label+'</label><div class="bar-track"><div class="bar-fill" style="width:'+Math.max(pct,1.5)+'%;background:'+color+'"></div></div><span class="bar-val">'+valText+'</span></div>';
+  }
+  function renderModel(key){
+    var m=MODELS[key],c=COLORS[key];
+    document.getElementById("mTitle").textContent=m.name;
+    document.getElementById("mRole").textContent=m.role;
+    document.getElementById("mArch").innerHTML=m.arch.map(function(b,i){
+      return (i?'<span class="arrow">→</span>':'')+'<span class="blk">'+b[0]+'<small>'+b[1]+'</small></span>';
+    }).join("");
+    /* accuracy bar zoomed to 95-100 so differences are visible */
+    var accPct=(m.acc-95)/5*100;
+    document.getElementById("mBars").innerHTML=
+      barRow("FP32 准确率",m.acc.toFixed(2)+"±"+m.accSd.toFixed(2)+"%",accPct,c)+
+      barRow("参数量",fmt(m.params),m.params/MAX.params*100,c)+
+      barRow("MACs/样本",fmt(m.macs),m.macs/MAX.macs*100,c)+
+      barRow("FP32 存储",m.storage.toFixed(2)+" KiB",m.storage/MAX.storage*100,c)+
+      '<p class="note" style="margin:0">准确率条按 95%–100% 区间缩放以便看清差异；其余按四模型最大值缩放。</p>';
+    document.getElementById("mVerdict").textContent=m.verdict;
+    var tabs=document.querySelectorAll(".tab");
+    for(var i=0;i<tabs.length;i++) tabs[i].setAttribute("aria-selected",tabs[i].getAttribute("data-model")===key?"true":"false");
+  }
+  var tabs=document.querySelectorAll(".tab");
+  for(var i=0;i<tabs.length;i++)(function(t){t.addEventListener("click",function(){renderModel(t.getAttribute("data-model"));});})(tabs[i]);
+  renderModel("compact");
+
+  /* ---- quantization ---- */
+  var QDATA={
+    fp32:{title:"FP32 权重（基线）",note:"训练完成后的原始精度与存储，作为 INT8 / INT4 的对照基线。",
+      rows:{mlp:[97.04,0.70,67.29],tiny:[99.07,0.42,41.08],base:[98.33,0.48,207.04],compact:[98.43,0.80,21.93]}},
+    int8:{title:"模拟 INT8 权重",note:"四个模型准确率与 FP32 基本持平，存储约降至四分之一量级。INT8 是这组实验里「几乎免费」的一档。",
+      rows:{mlp:[97.04,0.70,17.41],tiny:[99.07,0.42,11.06],base:[98.52,0.42,52.45],compact:[98.52,0.64,6.27]}},
+    int4:{title:"模拟 INT4 权重",note:"论文未单列 INT4 存储估算，故只报准确率。CompactDSCNN 掉 1.95 个百分点，为四模型之最——紧凑结构对低位宽更敏感。",
+      rows:{mlp:[96.76,0.42,null],tiny:[98.43,0.32,null],base:[98.06,0.28,null],compact:[96.48,0.89,null]}}
+  };
+  var ORDER=["mlp","tiny","base","compact"];
+  function renderQuant(bits){
+    var q=QDATA[bits];
+    document.getElementById("qTitle").textContent=q.title;
+    document.getElementById("qNote").textContent=q.note;
+    document.getElementById("qRows").innerHTML=ORDER.map(function(k){
+      var r=q.rows[k],base=QDATA.fp32.rows[k][0],d=r[0]-base;
+      var dTxt=bits==="fp32"?"":(Math.abs(d)<0.005?'<span class="delta flat">±0.00</span>':'<span class="delta '+(d>0?"up":"down")+'">'+(d>0?"+":"")+d.toFixed(2)+' pp</span>');
+      var pct=(r[0]-95)/5*100;
+      var store=r[2]===null?"存储未单列":("存储 "+r[2].toFixed(2)+" KiB");
+      return '<div class="qrow"><span class="mname" style="font-size:13.5px"><span class="mdot" style="background:'+COLORS[k]+'"></span>'+MODELS[k].name+'</span>'+
+        '<div class="bar-track"><div class="bar-fill" style="width:'+Math.max(pct,1.5)+'%;background:'+COLORS[k]+'"></div></div>'+
+        '<span class="acc">'+r[0].toFixed(2)+'±'+r[1].toFixed(2)+'% '+dTxt+'<small>'+store+'</small></span></div>';
+    }).join("");
+    var btns=document.querySelectorAll("[data-bits]");
+    for(var i=0;i<btns.length;i++) btns[i].setAttribute("aria-pressed",btns[i].getAttribute("data-bits")===bits?"true":"false");
+  }
+  var qbtns=document.querySelectorAll("[data-bits]");
+  for(var j=0;j<qbtns.length;j++)(function(b){b.addEventListener("click",function(){renderQuant(b.getAttribute("data-bits"));});})(qbtns[j]);
+  renderQuant("int8");
+
+  /* ---- latency ---- */
+  var LAT={mlp:[17024,0.034],tiny:[156480,0.178],base:[347392,0.123],compact:[32320,0.401]};
+  function renderLatency(metric){
+    var idx=metric==="macs"?0:1;
+    var max=Math.max.apply(null,ORDER.map(function(k){return LAT[k][idx];}));
+    document.getElementById("latBars").innerHTML=ORDER.map(function(k){
+      var v=LAT[k][idx];
+      var txt=metric==="macs"?fmt(v):v.toFixed(3)+" ms";
+      return barRow(MODELS[k].name,txt,v/max*100,COLORS[k]);
+    }).join("");
+    document.getElementById("latUnit").textContent=metric==="macs"?"每样本乘加次数，越短越省":"x86 单线程 FP32 实测，越短越快";
+    var btns=document.querySelectorAll("[data-metric]");
+    for(var i=0;i<btns.length;i++) btns[i].setAttribute("aria-pressed",btns[i].getAttribute("data-metric")===metric?"true":"false");
+  }
+  var lbtns=document.querySelectorAll("[data-metric]");
+  for(var t=0;t<lbtns.length;t++)(function(b){b.addEventListener("click",function(){renderLatency(b.getAttribute("data-metric"));});})(lbtns[t]);
+  renderLatency("macs");
+
+  /* ---- digit pad ---- */
+  var pad=document.getElementById("pad"),cells=[],painting=false,paintVal=1;
+  var SAMPLE=[0,0,8,13,14,8,0,0, 0,4,15,9,5,13,4,0, 0,2,7,14,14,11,2,0, 0,0,2,9,15,13,2,0, 0,0,0,3,13,15,6,0, 0,1,4,9,11,15,6,0, 0,3,13,14,12,12,3,0, 0,0,5,13,13,8,0,0];
+  function shade(v){
+    if(v===0)return "var(--panel2)";
+    var a=0.18+0.82*(v/16);
+    return "color-mix(in srgb, var(--accent) "+Math.round(a*100)+"%, var(--panel))";
+  }
+  function updateInfo(){
+    var lit=cells.filter(function(c){return +c.dataset.v>0;}).length;
+    document.getElementById("padInfo").textContent="已点亮 "+lit+" / 64 像素 · 输入维度 64";
+  }
+  function setCell(c,v){c.dataset.v=v;c.style.background=shade(v);c.setAttribute("aria-label","像素值 "+v);}
+  for(var n=0;n<64;n++){
+    var b=document.createElement("button");
+    b.type="button";b.className="px";b.dataset.v=0;b.setAttribute("aria-label","像素值 0");
+    (function(cell){
+      cell.addEventListener("pointerdown",function(e){e.preventDefault();painting=true;paintVal=+cell.dataset.v>0?0:16;setCell(cell,paintVal);updateInfo();});
+      cell.addEventListener("pointerenter",function(){if(painting){setCell(cell,paintVal);updateInfo();}});
+    })(b);
+    pad.appendChild(b);cells.push(b);
+  }
+  document.addEventListener("pointerup",function(){painting=false;});
+  document.getElementById("padSample").addEventListener("click",function(){
+    cells.forEach(function(c,i){setCell(c,SAMPLE[i]);});updateInfo();
+  });
+  document.getElementById("padClear").addEventListener("click",function(){
+    cells.forEach(function(c){setCell(c,0);});updateInfo();
+  });
+  cells.forEach(function(c,i){setCell(c,SAMPLE[i]);});updateInfo();
+
+  /* ---- copy ---- */
+  var copyBtn=document.getElementById("copyRun");
+  copyBtn.addEventListener("click",function(){
+    var text=document.getElementById("runCode").textContent;
+    function done(){copyBtn.textContent="已复制 ✓";setTimeout(function(){copyBtn.textContent="复制命令";},1800);}
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,function(){});}
+  });
+})();
+</script>
+</body>
+</html>

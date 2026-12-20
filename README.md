@@ -2,6 +2,8 @@
 
 ### Lightweight Neural Network Architecture and Simulated Weight Quantization under Embedded Resource Constraints
 
+> 🌐 **项目展示页**：https://michaelywna.github.io/embedded-lightweight-nn-quantization/
+
 > **一句话讲清这个项目**：我用一个只有 5,498 个参数、32,320 次乘加（MACs）的深度可分离卷积网络，在手写数字识别上做到 98.43% 的平均准确率；再把它的权重模拟量化到 INT8，准确率不降反升到 98.52%，而估算的参数存储只剩 **6.27 KiB**——比常规 CNN 基线的 FP32 存储小了约 **33 倍**。这个仓库就是这项工作的完整实验代码与数据。
 
 这是 IEEE ICECAI 2026 论文 *Lightweight Neural Network Architecture and Simulated Weight Quantization Under Embedded Resource Constraints* 的实验仓库（[IEEE 论文页](https://doi.org/10.1109/ICECAI72248.2026.11809254)）。作者：Muchenang Wen、Linkai Liu（海南大学信息与通信工程学院）。

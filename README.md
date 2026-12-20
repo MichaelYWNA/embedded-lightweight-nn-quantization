@@ -1,110 +1,124 @@
-# 嵌入式资源约束下的轻量神经网络与模拟权重量化
+# Lightweight Neural Network Architecture and Simulated Weight Quantization under Embedded Resource Constraints
 
-> 🌐 **项目展示页**：https://michaelywna.github.io/embedded-lightweight-nn-quantization/
+> 项目展示页：https://michaelywna.github.io/embedded-lightweight-nn-quantization/
 
-这是我和 Linkai Liu在海南大学做的一个小实验，后来整理成了 IEEE ICECAI 2026 的一篇论文（[DOI: 10.1109/ICECAI72248.2026.11809254](https://doi.org/10.1109/ICECAI72248.2026.11809254)）。仓库里是全部实验代码，数据、图表和对照表都能自己跑出来。
+本仓库为 IEEE ICECAI 2026 论文 *Lightweight Neural Network Architecture and Simulated Weight Quantization Under Embedded Resource Constraints* 的实验代码。作者：Muchenang Wen、Linkai Liu（海南大学信息与通信工程学院）。论文 DOI：[10.1109/ICECAI72248.2026.11809254](https://doi.org/10.1109/ICECAI72248.2026.11809254)。
 
-先说结论，免得你往下翻半天：我最后选的结构叫 CompactDSCNN，一个深度可分离卷积的小网络，5,498 个参数、单样本 32,320 次乘加，在手写数字上平均准确率 98.43%。把权重模拟量化到 INT8 之后准确率是 98.52%，参数存储估算下来只有 6.27 KiB。作为对比，常规宽度的 BaselineCNN 有 53,002 个参数、347,392 次乘加，准确率 98.33%，FP32 存权重就要 207.04 KiB。也就是说结构先砍一刀、位宽再砍一刀，两刀叠起来存储小了约 33 倍，精度还没掉。这是我做这个实验最想确认的一件事，答案是：能。
+## 概述
 
-但也有个我一开始没料到的结果：CompactDSCNN 明明是四个卷积模型里乘加最少的，在 x86 CPU 上单线程跑却是最慢的，0.401 ms，BaselineCNN 只有 0.123 ms。这件事改变了我后面看模型的方式——MACs 这个数字只能当参考，真要上板子，算子在目标硬件上跑成什么样必须实测。下面细说。
+本研究在嵌入式资源约束下比较四种手写数字分类网络结构，并评估模拟 INT8 / INT4 仅权重量化对准确率与参数存储的影响。数据集为 scikit-learn 的 `load_digits`（1,797 个 8×8 样本，像素归一化至 [0, 1]），采用 80/20 分层划分，随机种子 11、22、33，结果报告平均值与样本标准差。评估指标包括分类准确率、参数量、MACs、估算参数存储及单线程 CPU FP32 延迟。
 
-## 我为什么做这个
+四种模型分别为：
 
-平时看轻量化论文，经常看到只报参数量和 FLOPs 就说自己“适合嵌入式部署”。我一直有点怀疑：参数少就真的跑得快吗？权重压到 INT4 就真的还能用吗？存储到底省了多少，是把量化 scale 这些零碎也算进去之后还剩多少？
+- **MLP**：全连接网络，64 → 128 → 64 → 10；
+- **TinyStandardCNN**：窄通道 3×3 标准卷积网络（8 / 16 / 32 通道）；
+- **BaselineCNN**：常规宽度标准卷积网络（32 / 64 通道）；
+- **CompactDSCNN**：8 通道 Stem 与两级深度可分离卷积（depthwise 3×3 + pointwise 1×1）组成的轻量网络。
 
-正好手边需要一个能把这几个问题拆开量清楚的实验。我没有一上来就挑大模型和大数据集，原因很实际：变量太多，出了结果也说不清是谁的功劳。`load_digits` 只有 1,797 张 8×8 的小图，任务简单到有点“玩具”，但正因为简单，我可以把四个结构放在完全相同的划分和训练条件下比，差异基本只能来自结构本身。这个取舍我认：结论只对这个量级的任务成立，往 CIFAR-10、ImageNet 上能不能平移，我没验证，也不打算在这儿吹。
+量化方法为训练后对称仅权重量化：卷积与全连接权重映射至 INT8 或 INT4 后反量化为 FP32 进行推理，bias、BatchNorm 参数与激活保持 FP32。该方法为模拟量化，用于评估权重离散化对准确率与静态存储的影响，不等同于真实整数推理。
 
-## 实验怎么搭的
+## 主要结果
 
-四个模型排成一条对照链，每一步只动一个主要变量：
+| 模型 | FP32 准确率 | 参数量 | MACs/样本 | FP32 存储 | INT8 准确率 | INT8 存储 | INT4 准确率 | CPU 延迟 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| MLP | 97.04% ± 0.70 | 17,226 | 17,024 | 67.29 KiB | 97.04% | 17.41 KiB | 96.76% | 0.034 ms |
+| TinyStandardCNN | 99.07% ± 0.42 | 10,402 | 156,480 | 41.08 KiB | 99.07% | 11.06 KiB | 98.43% | 0.178 ms |
+| BaselineCNN | 98.33% ± 0.48 | 53,002 | 347,392 | 207.04 KiB | 98.52% | 52.45 KiB | 98.06% | 0.123 ms |
+| CompactDSCNN | 98.43% ± 0.80 | 5,498 | 32,320 | 21.93 KiB | 98.52% | 6.27 KiB | 96.48% | 0.401 ms |
 
-- **MLP**（64 → 128 → 64 → 10）：纯全连接，完全不看图像的空间结构。它是用来回答“不用卷积到底差多少”的。
-- **TinyStandardCNN**（8 / 16 / 32 通道标准卷积）：只把通道收窄，卷积形式不变。
-- **BaselineCNN**（32 / 64 通道标准卷积）：不做轻量化的常规写法，当参照点。
-- **CompactDSCNN**（8 通道 Stem + 两级 depthwise 3×3 + pointwise 1×1）：深度可分离的版本，也是我真正想验证的结构。
+CompactDSCNN 相对 BaselineCNN，参数量减少 89.63%，MACs 减少 90.70%，FP32 准确率由 98.33% 提升至 98.43%。模拟 INT8 量化后，CompactDSCNN 准确率为 98.52%，估算参数存储为 6.27 KiB；模拟 INT4 量化后准确率降至 96.48%，表明紧凑结构对低比特权重离散化更为敏感。
 
-深度可分离为什么省，一句话：标准卷积一步同时做空间滤波和通道混合，代价是 9·Cin·Cout；拆开之后先逐通道滤波（9·Cin），再用 1×1 融合通道（Cin·Cout）。通道越宽，省得越多。需要说明的是 CompactDSCNN 和 TinyStandardCNN 的通道组织、层级配置并不完全一样，所以两者之间的差异是整套拓扑的综合效果，不能全算在深度可分离头上。写论文的时候这句我特意留了，免得结论说过头。
+延迟测试在通用 x86 CPU 单线程 FP32 条件下进行。CompactDSCNN 的 MACs 最少，但延迟最高（0.401 ms），高于 BaselineCNN（0.123 ms）。该结果表明，理论计算量与实际延迟之间不存在固定线性关系，算子实现与数据访问方式对执行效率有显著影响。
 
-数据这边没什么花活：像素除以 16 归一化，80/20 分层划分，种子 11、22、33 跑三遍，报平均值和标准差。训练用 PyTorch，Adam 加交叉熵，四个模型条件完全一致。论文里跑的是 35 个 epoch、学习率 0.001；仓库脚本的默认值和论文不完全一样（比如 epoch 数、量化粒度），差异我逐项列在 [docs/paper-comparison.md](docs/paper-comparison.md) 里了，改 `config.py` 一处就能切回去。这一点我觉得应该写在明处，不然别人复现对不上数，还以为是自己跑错了。
+## 模型结构
 
-量化部分我做的是**模拟**量化，这两个字很重要。具体做法：模型训练完之后，把卷积和全连接的权重按最大值对称映射到 INT8（上限 127）或 INT4（上限 7），然后立刻反量化回 FP32 再做前向。bias、BN 参数和激活都不动。这样量到的是“权重被离散化之后精度掉多少、存储省多少”，不掺激活量化、整数累加、硬件算子这些变量。它不是真整数推理，谁要是拿这个结果说“上板就能跑这么快”，那是误读，我先把话放这儿。
+CompactDSCNN 的核心为深度可分离卷积块，由逐通道 3×3 卷积与 1×1 卷积组成（`models.py`）：
 
-每个模型我记了五笔账：准确率、参数量、逐层算的 MACs、静态参数存储（量化权重 + 没量化的 FP32 参数 + scale 都算进去，公式在论文里）、还有 x86 CPU 单线程的 FP32 延迟（预热 100 次，测 1,000 次单样本取平均）。
+```python
+class _DSBlock(nn.Module):
+    """深度可分离卷积块：depthwise 3x3 + pointwise 1x1。"""
 
-## 结果
+    def __init__(self, cin, cout):
+        super().__init__()
+        self.dw = _conv(cin, cin, 3, groups=cin)   # 逐通道空间滤波
+        self.pw = _conv(cin, cout, 1)              # 通道融合
+        self.act = nn.ReLU(inplace=True)
 
-### 结构：堆宽度没用
+    def forward(self, x):
+        return self.act(self.pw(self.act(self.dw(x))))
 
-| 模型 | FP32 准确率 | 参数量 | MACs/样本 | FP32 存储 |
-| --- | ---: | ---: | ---: | ---: |
-| MLP | 97.04% ± 0.70 | 17,226 | 17,024 | 67.29 KiB |
-| TinyStandardCNN | 99.07% ± 0.42 | 10,402 | 156,480 | 41.08 KiB |
-| BaselineCNN | 98.33% ± 0.48 | 53,002 | 347,392 | 207.04 KiB |
-| CompactDSCNN | 98.43% ± 0.80 | 5,498 | 32,320 | 21.93 KiB |
 
-BaselineCNN 是我觉得最值得看的一行：参数和计算量都是 CompactDSCNN 的近十倍，准确率反而低一点。在这个任务尺度上，宽度根本不是瓶颈，多出来的参数基本在吃闲饭。
+class CompactDSCNN(nn.Module):
+    def __init__(self, num_classes=10):
+        super().__init__()
+        self.stem = nn.Sequential(_conv(1, 8, 3), nn.ReLU(inplace=True))
+        self.level1 = nn.Sequential(_DSBlock(8, 16), nn.MaxPool2d(2))
+        self.level2 = nn.Sequential(_DSBlock(16, 32), nn.MaxPool2d(2))
+        self.head = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(32 * 2 * 2, 32), nn.ReLU(inplace=True),
+            nn.Linear(32, num_classes),
+        )
+```
 
-精度最高的是 TinyStandardCNN，99.07%。CompactDSCNN 比它低 0.64 个百分点，换来的是参数少 47%、MACs 少 79%。这笔交换划不划算取决于你的板子缺什么——缺算力就选 CompactDSCNN，缺那最后一点精度就选 TinyStandardCNN。我自己的选择是前者，因为我做这个实验的出发点就是资源受限。
+## 量化实现
 
-### 量化：INT8 几乎免费，INT4 开始疼
+对称权重量化的核心计算如下（`quantize.py`，`qmax` 在 INT8 时为 127、INT4 时为 7）：
 
-| 模型 | FP32 | INT8 权重 | INT4 权重 | INT8 存储估算 |
-| --- | ---: | ---: | ---: | ---: |
-| MLP | 97.04% | 97.04% | 96.76% | 17.41 KiB |
-| TinyStandardCNN | 99.07% | 99.07% | 98.43% | 11.06 KiB |
-| BaselineCNN | 98.33% | 98.52% | 98.06% | 52.45 KiB |
-| CompactDSCNN | 98.43% | 98.52% | 96.48% | 6.27 KiB |
+```python
+scale = amax / qmax                          # amax 为权重最大绝对值
+q = torch.clamp(torch.round(w / scale), -qmax, qmax)
+dequant = q * scale                          # 反量化后以 FP32 前向
+```
 
-INT8 这档四个模型基本都没掉精度，CompactDSCNN 还从 98.43% 微升到 98.52%（这个幅度在噪声范围内，我不会拿它当卖点，只能说没掉）。所以如果你的部署链路支持 INT8 权重，这个实验给我的信心是：放心压。
+仓库脚本支持 per-channel 与 per-tensor 两种量化粒度，可在 `config.py` 中切换。脚本默认参数与论文正文的差异见 [docs/paper-comparison.md](docs/paper-comparison.md)。
 
-INT4 就不一样了。CompactDSCNN 从 98.52% 掉到 96.48%，掉了 2 个百分点，是四个模型里掉得最狠的；TinyStandardCNN 只掉 0.64 个点。原因也不难理解：参数越少，每颗权重承担的信息越密，离散化误差越没地方被冗余吸收。**结构已经压得很紧的模型，再压位宽要格外小心**，这是我从这组数据里带走的第二条经验。
+## 运行
 
-还有一个我挺喜欢的对照：INT8 下 BaselineCNN 和 CompactDSCNN 准确率同为 98.52%，但前者的存储是后者的 8.37 倍、MACs 是 10.75 倍。同样的精度，代价差一个数量级，选型的时候这种账应该算在前面。
-
-### 延迟：最反直觉的一组数
-
-| 模型 | MACs/样本 | 单线程 CPU 延迟 |
-| --- | ---: | ---: |
-| MLP | 17,024 | 0.034 ms |
-| TinyStandardCNN | 156,480 | 0.178 ms |
-| BaselineCNN | 347,392 | 0.123 ms |
-| CompactDSCNN | 32,320 | 0.401 ms |
-
-CompactDSCNN 的乘加只有 BaselineCNN 的约十一分之一，跑起来却慢了 3 倍多。第一次看到这个数我还以为测错了，复测之后还是这样。原因不在数学，在执行：depthwise 卷积是分组计算，数据复用率低、访存模式不友好，通用 CPU 后端对它的优化远没有对稠密标准卷积那么成熟。
-
-这组数据对我影响挺大。以前我看模型先看 MACs，现在我会先问：这个算子在目标芯片上有没有成熟实现？MobileNetV4、MicroNAS 这些工作其实早就把这件事说透了，我这个小实验算是亲手量了一遍，印象深刻得多。
-
-## 用到的东西
-
-没什么 exotic 的，都是手边顺手的工具：PyTorch（论文实验用 2.10.0 CPU 版，仓库里 torch ≥ 2.0 就能跑，不需要 CUDA）、scikit-learn 的 `load_digits`、NumPy、matplotlib 画图。代码组织上我把所有实验参数收在 `config.py` 里，模型在 `models.py`，量化在 `quantize.py`，指标计算在 `metrics.py`，延迟基准在 `benchmark.py`。`run_all.py` 一键跑完 12 组（4 模型 × 3 种子），`make_figures.py` 出图。`examples/cpu-run/` 里放了一次完整运行的记录和对照表，不想跑的可以直接看那个。
+环境要求：Python、PyTorch（≥ 2.0，CPU 即可）、NumPy、scikit-learn、matplotlib。
 
 ```bash
 python -m pip install -r requirements.txt
-python run_all.py
-python make_figures.py
+python run_all.py        # 运行全部 4 个模型 × 3 个随机种子实验
+python make_figures.py   # 生成图表
 ```
 
-环境搭建和一轮快速自检在 [docs/reproduce.md](docs/reproduce.md)。
+复现说明见 [docs/reproduce.md](docs/reproduce.md)，一次完整 CPU 运行的记录与对照表见 [examples/cpu-run/](examples/cpu-run/)。
 
-## 没做到的事
+## 仓库结构
 
-把丑话说在前面，免得你高估这个仓库：
+```
+├── models.py        # 四种模型结构定义
+├── quantize.py      # 模拟 INT8 / INT4 权重量化
+├── data.py          # 数据加载与划分
+├── train_eval.py    # 训练与评估
+├── metrics.py       # 参数量、MACs 与存储估算
+├── benchmark.py     # CPU 延迟测试
+├── config.py        # 实验参数配置
+├── run_all.py       # 全部实验入口
+├── make_figures.py  # 图表生成
+├── docs/            # 架构、量化、复现与对照说明
+└── examples/cpu-run/  # 示例运行记录
+```
 
-- 量化是模拟的，没有激活量化、整数累加和重定标，也没绑任何嵌入式推理后端。INT8 的结论是“权重离散化很稳”，不是“上板就能这么跑”。
-- 数据是 8×8 小图，模型排名只对这个设置成立。换到真实视觉任务，结构之间的相对关系大概率还在，但具体数字肯定变，我没测就不乱说。
-- 延迟是 x86 CPU 的参考值，用来说明 MACs 和延迟会脱钩。真到 RK3566 这类板子上，depthwise 算子的支持情况完全可能把排名改写——这也是我下一步想做的事，把这套东西搬到真机上量一遍。
-- 6.27 KiB 只算参数本身。激活峰值、算子工作区、缓存这些运行时开销没算进去，文件元数据和对齐填充取决于序列化方式。
-
-## 文档和引用
+## 文档
 
 - [论文引用与主要结论](docs/paper.md)
-- [模型架构与结构图](docs/architecture.md)
-- [模拟权重量化说明](docs/quantization.md)
-- [脚本默认值与论文的差异对照](docs/paper-comparison.md)
+- [模型架构](docs/architecture.md)
+- [模拟权重量化](docs/quantization.md)
+- [脚本默认参数与论文的差异](docs/paper-comparison.md)
 - [复现指南](docs/reproduce.md)
 
-如果这个仓库对你有用，引用论文即可，`CITATION.cff` 里有现成的格式：
+## 引用
 
-> M. Wen and L. Liu, "Lightweight Neural Network Architecture and Simulated Weight Quantization Under Embedded Resource Constraints," IEEE ICECAI 2026. DOI: [10.1109/ICECAI72248.2026.11809254](https://doi.org/10.1109/ICECAI72248.2026.11809254)
+```bibtex
+@inproceedings{wen2026lightweight,
+  title     = {Lightweight Neural Network Architecture and Simulated Weight Quantization
+               Under Embedded Resource Constraints},
+  author    = {Wen, Muchenang and Liu, Linkai},
+  booktitle = {IEEE ICECAI 2026},
+  doi       = {10.1109/ICECAI72248.2026.11809254}
+}
+```
 
-最后说明一下仓库的提交记录：2026 年 6 月到 10 月那 22 个按周的提交日期，是我整理已有材料时补的回溯标签，记录的是归档顺序，不是当时的真实提交时间。写在这里，免得有人拿 commit 历史对时间线。
+注：仓库中 2026 年 6 月至 10 月的 22 个按周提交日期为整理材料时赋予的回溯标签，用于记录归档顺序。
